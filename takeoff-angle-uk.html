@@ -1,0 +1,719 @@
+<title>Чому колонка Angle бреше про ваш злет</title>
+
+<header class="masthead">
+  <p class="eyebrow">Mission Planner &middot; таблиця польотного завдання</p>
+  <h1>Колонка Angle не бачить вашого злету</h1>
+  <p class="standfirst">Вона проводить одну пряму від попередньої точки до WP1. Апарат натомість летить по ламаній. Залежно від того, чи має рядок TAKEOFF координати, число в комірці або сильно завищене, або сильно занижене &mdash; і вердикт за вашим правилом 2&deg; перекидається між ними.</p>
+</header>
+
+<main>
+
+  <section class="panel controls" aria-labelledby="h-params">
+    <h2 id="h-params" class="label">Ваші числа</h2>
+    <div class="grid">
+      <label>Висота дому<span class="hint">над морем (ASL), рівень землі</span><span class="field"><input id="homeAlt" type="number" value="100" min="0" max="5000" step="10"><span class="unit">м</span></span></label>
+      <label>Висота сходу<span class="hint">AGL, де вимикається піропатрон</span><span class="field"><input id="relAlt" type="number" value="30" min="0" max="500" step="5"><span class="unit">м</span></span></label>
+      <label>Дальність сходу<span class="hint">горизонталь, пройдена за фазу розгону</span><span class="field"><input id="relDist" type="number" value="150" min="0" max="2000" step="10"><span class="unit">м</span></span></label>
+      <label>Тангаж злету<span class="hint">рядок TAKEOFF, Param1</span><span class="field"><input id="pitch" type="number" value="6" min="1" max="30" step="0.5"><span class="unit">&deg;</span></span></label>
+      <label>Цільова висота злету<span class="hint">рядок TAKEOFF, Alt &mdash; над морем</span><span class="field"><input id="tgtAlt" type="number" value="200" min="10" max="6000" step="10"><span class="unit">м</span></span></label>
+      <label>Відстань до WP1<span class="hint">від домашньої точки</span><span class="field"><input id="wpDist" type="number" value="3000" min="50" max="20000" step="50"><span class="unit">м</span></span></label>
+      <label>Висота WP1<span class="hint">над морем (ASL)</span><span class="field"><input id="wpAlt" type="number" value="220" min="0" max="6000" step="10"><span class="unit">м</span></span></label>
+      <label>Ліміт набору<span class="hint">макс. кут після взльоту</span><span class="field"><input id="limit" type="number" value="2" min="0.5" max="15" step="0.5"><span class="unit">&deg;</span></span></label>
+    </div>
+    <details class="disclosure sub">
+      <summary class="label">Про дальність сходу</summary>
+      <p class="note" id="ambiguity"></p>
+    </details>
+  </section>
+
+  <figure class="panel figure">
+    <div class="chart" id="chart-main"></div>
+    <figcaption>Вигляд збоку: від пускової до WP1. Бурштинова лінія &mdash; там, де апарат насправді є. Обидві лінії Mission Planner закінчуються в WP1, але починаються там, де апарат ніколи не буває, тож нахил, який вони показують у WP1, хибний у протилежні боки.</figcaption>
+  </figure>
+
+  <section class="panel" aria-labelledby="h-verdict">
+    <h2 id="h-verdict" class="label">Що кожен випадок пише в комірку</h2>
+    <div class="tablewrap">
+      <table id="verdict">
+        <thead>
+          <tr><th scope="col">Випадок</th><th scope="col">Angle для WP1</th><th scope="col">Похибка</th><th scope="col">Проти ліміту</th><th scope="col">Поправка</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note" id="flipnote"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-math">
+    <h2 id="h-math" class="label">Перевірка вручну</h2>
+    <p>Два рядки. Перший &mdash; горизонтальна відстань, яку апарат витрачає на вихід у задану висоту злету; другий &mdash; кут набору того, що реально лишилося від ділянки.</p>
+    <pre class="math" id="math"></pre>
+    <p class="note">Усе, що потрібно колонці Angle, є в цих двох рядках &mdash; вона просто не має чим виразити перший.</p>
+  </section>
+
+  <details class="panel disclosure">
+    <summary class="label">Окрема проблема: WP1 усередині ділянки злету<span id="overflag"></span></summary>
+    <figure class="disclosure-body">
+      <div class="chart" id="chart-over"></div>
+      <figcaption id="capover"></figcaption>
+    </figure>
+  </details>
+
+  <section class="panel quiet" aria-labelledby="h-why" hidden>
+    <h2 id="h-why" class="label">Чому це не виправити введенням даних у таблицю</h2>
+    <p>Колонку рахує <code>FlightPlanner.setgradanddistandaz()</code> з <code>WPOverlay.pointlist</code> &mdash; строго по дві точки за раз, <code>atan(&Delta;висота / горизонтальна відстань)</code> від попередньої точки, яка має координати.</p>
+    <p>Рядок TAKEOFF без lat/lon стає <code>null</code> у цьому списку (<code>WPOverlay.cs:241</code>) і пропускається, тож попередньою точкою лишається Home на рівні землі. Рядок TAKEOFF з координатами дому стає точкою з нульовою горизонтальною відстанню, тож його власна комірка ділить на нуль і друкує <code>90.0</code>. Жодна з цих форм не здатна виразити &laquo;набір під 6&deg; протягом 666&nbsp;м&raquo;, бо список зберігає позиції, а не траєкторії.</p>
+    <p>Якщо поставити координати рядка TAKEOFF у точку кінця набору попереду по курсу, обидві комірки <em>стануть</em> правильними &mdash; але ці координати завантажуються разом із завданням. Чи використовує ваша збірка ArduPlane lat/lon у <code>NAV_TAKEOFF</code>, чи ігнорує їх, залежить від версії; перевірте це на своїй прошивці, а не вважайте таку правку суто відображальною.</p>
+  </section>
+
+</main>
+
+<style>
+  :root {
+    color-scheme: light dark;
+
+    --bg:      #eceff1;
+    --surface: #f9fafa;
+    --sunken:  #e3e7ea;
+    --ink:     #10171b;
+    --ink-2:   #46535c;
+    --ink-3:   #7a868e;
+    --rule:    #c7cfd5;
+    --rule-2:  #dbe1e5;
+
+    --true:  #9c5c06;
+    --over:  #ab3019;
+    --under: #145d78;
+    --good:  #2c6640;
+    --bad:   #ab3019;
+
+    --true-wash:  rgba(156, 92, 6, .10);
+    --over-wash:  rgba(171, 48, 25, .09);
+    --under-wash: rgba(20, 93, 120, .10);
+
+    --f-display: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Segoe UI", "Helvetica Neue", sans-serif;
+    --f-body: Corbel, "Segoe UI", Candara, system-ui, sans-serif;
+    --f-data: Consolas, "Cascadia Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:      #0c1216;
+      --surface: #131b20;
+      --sunken:  #0a1014;
+      --ink:     #e5ebee;
+      --ink-2:   #9dabb3;
+      --ink-3:   #68767e;
+      --rule:    #263238;
+      --rule-2:  #1c262b;
+
+      --true:  #f0ae33;
+      --over:  #f4735c;
+      --under: #55b5d8;
+      --good:  #67c283;
+      --bad:   #f4735c;
+
+      --true-wash:  rgba(240, 174, 51, .12);
+      --over-wash:  rgba(244, 115, 92, .11);
+      --under-wash: rgba(85, 181, 216, .12);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg:      #0c1216;
+    --surface: #131b20;
+    --sunken:  #0a1014;
+    --ink:     #e5ebee;
+    --ink-2:   #9dabb3;
+    --ink-3:   #68767e;
+    --rule:    #263238;
+    --rule-2:  #1c262b;
+
+    --true:  #f0ae33;
+    --over:  #f4735c;
+    --under: #55b5d8;
+    --good:  #67c283;
+    --bad:   #f4735c;
+
+    --true-wash:  rgba(240, 174, 51, .12);
+    --over-wash:  rgba(244, 115, 92, .11);
+    --under-wash: rgba(85, 181, 216, .12);
+  }
+
+  :root[data-theme="light"] {
+    --bg:      #eceff1;
+    --surface: #f9fafa;
+    --sunken:  #e3e7ea;
+    --ink:     #10171b;
+    --ink-2:   #46535c;
+    --ink-3:   #7a868e;
+    --rule:    #c7cfd5;
+    --rule-2:  #dbe1e5;
+
+    --true:  #9c5c06;
+    --over:  #ab3019;
+    --under: #145d78;
+    --good:  #2c6640;
+    --bad:   #ab3019;
+
+    --true-wash:  rgba(156, 92, 6, .10);
+    --over-wash:  rgba(171, 48, 25, .09);
+    --under-wash: rgba(20, 93, 120, .10);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-variant-numeric: lining-nums;
+    font-size: 16.5px;
+    line-height: 1.6;
+    margin: 0;
+    padding: 40px 20px 88px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .masthead, main { max-width: 1080px; margin-inline: auto; }
+
+  .masthead { border-bottom: 2px solid var(--ink); padding-bottom: 22px; margin-bottom: 30px; }
+
+  .eyebrow {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 85;
+    text-transform: uppercase;
+    letter-spacing: .14em;
+    font-size: .72rem;
+    color: var(--ink-3);
+    margin: 0 0 12px;
+  }
+
+  h1 {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 700, "wdth" 85;
+    font-weight: 700;
+    font-size: clamp(1.8rem, 4.3vw, 2.9rem);
+    line-height: 1.04;
+    letter-spacing: -.005em;
+    text-wrap: balance;
+    margin: 0 0 16px;
+  }
+
+  .standfirst {
+    max-width: 62ch;
+    color: var(--ink-2);
+    font-size: 1.05rem;
+    margin: 0;
+  }
+
+  main { display: flex; flex-direction: column; gap: 22px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 22px 24px 24px;
+    margin: 0;
+  }
+  .panel.quiet { background: none; border-style: dashed; color: var(--ink-2); }
+  .panel > p { max-width: 66ch; }
+  .panel > p:last-child { margin-bottom: 0; }
+
+  .label {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 85;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .11em;
+    font-size: .74rem;
+    color: var(--ink-3);
+    margin: 0 0 16px;
+  }
+
+  /* поля вводу */
+  .controls .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+    gap: 16px 18px;
+  }
+  .controls label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 90;
+    font-size: .82rem;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--ink-2);
+  }
+  .hint {
+    font-family: var(--f-body);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: .78rem;
+    color: var(--ink-3);
+    line-height: 1.35;
+    min-height: 3em;
+  }
+  .field {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    border-bottom: 2px solid var(--rule);
+    padding-bottom: 2px;
+  }
+  .field:focus-within { border-bottom-color: var(--true); }
+  .controls input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    padding: 2px 0;
+    color: var(--ink);
+    font-family: var(--f-data);
+    font-size: 1.16rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .controls input:focus { outline: none; }
+  .controls input:focus-visible { outline: 2px solid var(--true); outline-offset: 3px; border-radius: 2px; }
+  .unit { color: var(--ink-3); font-family: var(--f-data); font-size: .9rem; }
+
+  .note {
+    font-size: .9rem;
+    color: var(--ink-2);
+    border-left: 2px solid var(--rule);
+    padding-left: 13px;
+    margin: 20px 0 0;
+    max-width: 72ch;
+  }
+  .note b { color: var(--ink); font-weight: 600; }
+
+  /* графіки */
+  .figure { padding-bottom: 20px; }
+  .chart { overflow-x: auto; margin: 0 -4px; }
+  .chart svg { display: block; width: 100%; min-width: 720px; height: auto; }
+  figcaption {
+    font-size: .88rem;
+    color: var(--ink-2);
+    max-width: 74ch;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule-2);
+  }
+
+  /* згорнута панель */
+  details.disclosure { padding-bottom: 22px; }
+  details.disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    cursor: pointer;
+    list-style: none;
+  }
+  details.disclosure > summary::-webkit-details-marker { display: none; }
+  details.disclosure > summary::before {
+    content: "";
+    flex: none;
+    width: 0;
+    height: 0;
+    border-left: 6px solid currentColor;
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
+    transition: transform .15s ease;
+  }
+  details.disclosure[open] > summary::before { transform: rotate(90deg); }
+  details.disclosure > summary:hover { color: var(--ink-2); }
+  details.disclosure > summary:focus-visible { outline: 2px solid var(--true); outline-offset: 4px; border-radius: 2px; }
+  .disclosure-body { margin: 18px 0 0; }
+
+  /* вкладена згортка всередині панелі */
+  details.disclosure.sub { padding: 0; margin-top: 20px; border: 0; background: none; }
+  details.disclosure.sub .note { margin-top: 12px; }
+
+  /* таблиця */
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 580px; font-size: .93rem; }
+  th, td { text-align: left; padding: 11px 14px 11px 0; border-bottom: 1px solid var(--rule-2); }
+  th {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 85;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+    font-size: .68rem;
+    color: var(--ink-3);
+    border-bottom-color: var(--rule);
+  }
+  td.num { font-family: var(--f-data); font-variant-numeric: tabular-nums; font-size: 1rem; }
+  tr.truth td { background: var(--true-wash); }
+  tr.truth td:first-child { box-shadow: inset 3px 0 0 var(--true); padding-left: 12px; }
+  tr.truth td:first-child { font-weight: 600; }
+  .swatch { display: inline-block; width: 22px; height: 0; border-top-width: 3px; vertical-align: middle; margin-right: 9px; }
+  .chip {
+    display: inline-block;
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 85;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    font-size: .66rem;
+    padding: 3px 8px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .chip.pass { color: var(--good); }
+  .chip.fail { color: var(--bad); }
+  .chip.muted { color: var(--ink-3); }
+  .adj { color: var(--bad); font-weight: 600; cursor: help; white-space: nowrap; }
+
+  /* формула */
+  .math {
+    font-family: var(--f-data);
+    font-size: .95rem;
+    line-height: 1.85;
+    background: var(--sunken);
+    border: 1px solid var(--rule-2);
+    border-radius: 3px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 0 0 16px;
+  }
+  .math b { color: var(--true); font-weight: 600; }
+
+  code {
+    font-family: var(--f-data);
+    font-size: .86em;
+    background: var(--sunken);
+    padding: 1px 5px;
+    border-radius: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  var IDS = ["homeAlt", "relAlt", "relDist", "pitch", "tgtAlt", "wpDist", "wpAlt", "limit"];
+  var D2R = Math.PI / 180, R2D = 180 / Math.PI;
+
+  function num(id, lo, hi, dflt) {
+    var v = parseFloat(document.getElementById(id).value);
+    if (!isFinite(v)) v = dflt;
+    return Math.min(hi, Math.max(lo, v));
+  }
+  function f(n, d) { return (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  function model() {
+    /* усі висоти всередині — ASL. relAlt єдина AGL, одразу переводимо. */
+    var c = {
+      homeAlt: num("homeAlt", 0, 5000, 100),
+      relAlt:  num("relAlt", 0, 500, 30),
+      relDist: num("relDist", 0, 20000, 150),
+      pitch:   num("pitch", 1, 30, 6),
+      tgtAlt:  num("tgtAlt", 10, 6000, 200),
+      wpDist:  num("wpDist", 50, 20000, 3000),
+      wpAlt:   num("wpAlt", 0, 6000, 220),
+      limit:   num("limit", 0.5, 15, 2)
+    };
+    c.relAsl = c.homeAlt + c.relAlt;
+    if (c.tgtAlt <= c.relAsl) c.tgtAlt = c.relAsl + 5;
+    c.climbRun = (c.tgtAlt - c.relAsl) / Math.tan(c.pitch * D2R);
+    c.topX = c.relDist + c.climbRun;
+    c.legDx = c.wpDist - c.topX;
+    c.legDy = c.wpAlt - c.tgtAlt;
+    c.inside = c.legDx <= 0;
+    c.trueAng = c.inside ? null : Math.atan(c.legDy / c.legDx) * R2D;
+    /* MP міряє від Home на рівні землі -> перепад відносний, не ASL */
+    c.mpNone = Math.atan((c.wpAlt - c.homeAlt) / c.wpDist) * R2D;
+    c.mpHome = Math.atan((c.wpAlt - c.tgtAlt) / c.wpDist) * R2D;
+    /* щоб укластися в ліміт, ділянка після набору має бути щонайменше такою */
+    c.needDist = c.topX + Math.abs(c.legDy) / Math.tan(c.limit * D2R);
+    c.adjust = c.needDist - c.wpDist;   /* > 0 -> відсунути WP1 далі від дому */
+    return c;
+  }
+
+  function niceStep(range, target) {
+    var raw = range / target;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var n = raw / mag;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return s * mag;
+  }
+
+  function txt(x, y, s, opt) {
+    opt = opt || {};
+    return '<text x="' + f(x, 1) + '" y="' + f(y, 1) + '"' +
+      ' text-anchor="' + (opt.anchor || "start") + '"' +
+      ' font-size="' + (opt.size || 12) + '"' +
+      ' font-family="' + (opt.mono ? "Consolas, ui-monospace, monospace" : "Bahnschrift, \'Segoe UI\', sans-serif") + '"' +
+      ' font-weight="' + (opt.weight || 600) + '"' +
+      ' letter-spacing="' + (opt.track || 0) + '"' +
+      ' fill="' + (opt.fill || "var(--ink-2)") + '"' +
+      (opt.halo === false ? "" : ' stroke="var(--surface)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke"') +
+      '>' + esc(s) + "</text>";
+  }
+
+  /* спільна рамка: земля, сітка, підписи осей */
+  function frame(W, H, P, xMax, yMin, yMax, uid) {
+    var pw = W - P.l - P.r, ph = H - P.t - P.b, yRange = yMax - yMin;
+    var X = function (d) { return P.l + d / xMax * pw; };
+    var Y = function (a) { return P.t + ph - (a - yMin) / yRange * ph; };
+    var s = "";
+
+    s += '<defs><pattern id="grd-' + uid + '" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+         '<line x1="0" y1="0" x2="0" y2="9" stroke="var(--rule)" stroke-width="1.1"/></pattern>' +
+         '<marker id="ah-' + uid + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">' +
+         '<path d="M0,0 L10,5 L0,10 z" fill="var(--true)"/></marker></defs>';
+
+    var yStep = niceStep(yRange, 4);
+    for (var a = Math.ceil(yMin / yStep) * yStep; a < yMax; a += yStep) {
+      if (a - yMin < yRange * 0.04) continue;   /* не наїжджати на підпис землі */
+      s += '<line x1="' + f(P.l, 1) + '" y1="' + f(Y(a), 1) + '" x2="' + f(P.l + pw, 1) + '" y2="' + f(Y(a), 1) + '" stroke="var(--rule-2)" stroke-width="1"/>';
+      s += txt(P.l - 8, Y(a) + 4, f(a, 0), { anchor: "end", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    }
+    s += txt(P.l - 8, Y(yMin) + 4, f(yMin, 0), { anchor: "end", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    s += txt(P.l - 8, P.t - 12, "ASL м", { anchor: "end", size: 10, fill: "var(--ink-3)", track: .8 });
+
+    var xStep = niceStep(xMax, 5);
+    for (var d = xStep; d < xMax; d += xStep) {
+      s += '<line x1="' + f(X(d), 1) + '" y1="' + f(Y(yMin), 1) + '" x2="' + f(X(d), 1) + '" y2="' + f(Y(yMin) + 6, 1) + '" stroke="var(--rule)" stroke-width="1"/>';
+      s += txt(X(d), Y(yMin) + 20, f(d, 0), { anchor: "middle", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    }
+    s += txt(P.l + pw, Y(yMin) + 36, "горизонтальна відстань від дому, м", { anchor: "end", size: 10, fill: "var(--ink-3)", track: .5 });
+
+    s += '<rect x="' + f(P.l, 1) + '" y="' + f(Y(yMin), 1) + '" width="' + f(pw, 1) + '" height="' + f(H - P.b - Y(yMin) + 14, 1) + '" fill="url(#grd-' + uid + ')" opacity=".55"/>';
+    s += '<line x1="' + f(P.l, 1) + '" y1="' + f(Y(yMin), 1) + '" x2="' + f(P.l + pw, 1) + '" y2="' + f(Y(yMin), 1) + '" stroke="var(--ink-2)" stroke-width="1.6"/>';
+
+    return { s: s, X: X, Y: Y, exag: (ph / yRange) / (pw / xMax) };
+  }
+
+  function poly(pts, X, Y) {
+    return pts.map(function (p) { return f(X(p[0]), 1) + "," + f(Y(p[1]), 1); }).join(" ");
+  }
+
+  function marker(X, Y, d, a, kind, label, color, anchor, dy) {
+    var x = X(d), y = Y(a), s = "";
+    if (kind === "wp") {
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="6.5" fill="none" stroke="' + color + '" stroke-width="2"/>';
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="2" fill="' + color + '"/>';
+    } else if (kind === "diamond") {
+      s += '<path d="M' + f(x, 1) + ',' + f(y - 6, 1) + ' L' + f(x + 6, 1) + ',' + f(y, 1) +
+           ' L' + f(x, 1) + ',' + f(y + 6, 1) + ' L' + f(x - 6, 1) + ',' + f(y, 1) + ' z" fill="' + color + '"/>';
+    } else if (kind === "home") {
+      s += '<path d="M' + f(x - 7, 1) + ',' + f(y, 1) + ' L' + f(x + 7, 1) + ',' + f(y, 1) +
+           ' L' + f(x + 7, 1) + ',' + f(y - 4, 1) + ' L' + f(x - 7, 1) + ',' + f(y - 11, 1) + ' z" fill="' + color + '"/>';
+    } else {
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="4" fill="var(--surface)" stroke="' + color + '" stroke-width="2"/>';
+    }
+    if (label) s += txt(x + (anchor === "end" ? -11 : anchor === "middle" ? 0 : 11), y + (dy || 4), label, { anchor: anchor || "start", size: 11.5, fill: color, track: .6 });
+    return s;
+  }
+
+  /* ---------- основний профіль ---------- */
+  function chartMain(c) {
+    var W = 980, H = 452, P = { l: 62, r: 40, t: 40, b: 62 };
+    var xMax = Math.max(c.wpDist, c.topX) * 1.13;
+    var yMin = c.homeAlt;
+    var yMax = yMin + (Math.max(c.wpAlt, c.tgtAlt) - yMin) * 1.34;
+    var fr = frame(W, H, P, xMax, yMin, yMax, "m"), X = fr.X, Y = fr.Y;
+    var s = fr.s;
+
+    var truePts = c.inside
+      ? [[0, c.homeAlt], [c.relDist, c.relAsl], [c.topX, c.tgtAlt]]
+      : [[0, c.homeAlt], [c.relDist, c.relAsl], [c.topX, c.tgtAlt], [c.wpDist, c.wpAlt]];
+
+    /* заливка: де кожна модель MP вважає апарат, проти того, де він є */
+    s += '<polygon points="' + poly(truePts.concat([[c.wpDist, c.wpAlt], [0, c.homeAlt]]), X, Y) + '" fill="var(--over-wash)"/>';
+    s += '<polygon points="' + poly([[0, c.tgtAlt], [c.wpDist, c.wpAlt]].concat(truePts.slice().reverse()), X, Y) + '" fill="var(--under-wash)"/>';
+
+    /* модель Б: координати = дім -> вертикальний стрибок і майже пласка ділянка */
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.homeAlt), 1) + '" x2="' + f(X(0), 1) + '" y2="' + f(Y(c.tgtAlt), 1) + '" stroke="var(--under)" stroke-width="2" stroke-dasharray="2 4"/>';
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.tgtAlt), 1) + '" x2="' + f(X(c.wpDist), 1) + '" y2="' + f(Y(c.wpAlt), 1) + '" stroke="var(--under)" stroke-width="2.4" stroke-dasharray="2 4"/>';
+
+    /* модель А: без координат -> пряма від дому на рівні землі */
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.homeAlt), 1) + '" x2="' + f(X(c.wpDist), 1) + '" y2="' + f(Y(c.wpAlt), 1) + '" stroke="var(--over)" stroke-width="2.4" stroke-dasharray="9 5"/>';
+
+    /* справжня траєкторія: пунктир = фаза злету, суцільна = ділянка, яку міряє Angle */
+    s += '<polyline points="' + poly([[0, c.homeAlt], [c.relDist, c.relAsl]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/>';
+    s += '<polyline points="' + poly([[c.relDist, c.relAsl], [c.topX, c.tgtAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-dasharray="5 3" stroke-linecap="round"/>';
+    if (!c.inside)
+      s += '<polyline points="' + poly([[c.topX, c.tgtAlt], [c.wpDist, c.wpAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>';
+
+    /* підписи ліній */
+    var lx, ly;
+    lx = c.wpDist * .40; ly = c.homeAlt + (c.wpAlt - c.homeAlt) * (lx / c.wpDist);
+    s += txt(X(lx), Y(ly) + 19, "Mission Planner, TAKEOFF без коорд. — показує " + f(c.mpNone, 1) + "°", { size: 12, fill: "var(--over)" });
+
+    lx = c.wpDist * .30; ly = c.tgtAlt + (c.wpAlt - c.tgtAlt) * (lx / c.wpDist);
+    s += txt(X(lx), Y(ly) - 11, "Mission Planner, TAKEOFF з коорд. дому — показує " + f(c.mpHome, 1) + "°", { size: 12, fill: "var(--under)" });
+
+    var rmx = c.relDist + (c.topX - c.relDist) * .5;
+    var rmy = c.relAsl + (c.tgtAlt - c.relAsl) * .5;
+    s += txt(X(rmx) - 8, Y(rmy) + 16, "набирає під " + f(c.pitch, 1) + "° протягом " + f(c.climbRun, 0) + " м", { anchor: "end", size: 12, fill: "var(--true)" });
+
+    if (!c.inside) {
+      var fmx = c.topX + c.legDx * .5, fmy = c.tgtAlt + c.legDy * .5;
+      s += txt(X(fmx), Y(fmy) - 13, "реальна ділянка до WP1 — " + f(c.trueAng, 1) + "° на " + f(c.legDx, 0) + " м", { anchor: "middle", size: 13, fill: "var(--true)", weight: 700 });
+    } else {
+      s += txt(X(c.topX), Y(c.tgtAlt) - 16, "WP1 усередині ділянки злету — ділянки не існує", { anchor: "middle", size: 13, fill: "var(--true)", weight: 700 });
+    }
+
+    /* маркери */
+    s += marker(X, Y, 0, c.homeAlt, "home", "ДІМ / ПУСКОВА · " + f(c.homeAlt, 0) + " м ASL", "var(--ink-2)", "start", 18);
+    s += marker(X, Y, c.relDist, c.relAsl, "ring", "схід +" + f(c.relAlt, 0) + " м", "var(--ink-2)", "start", -9);
+    s += marker(X, Y, c.topX, c.tgtAlt, "diamond", "кінець набору · " + f(c.topX, 0) + " м", "var(--true)", "end", -11);
+    s += marker(X, Y, c.wpDist, c.wpAlt, "wp", "WP1", "var(--true)", "end", -12);
+
+    s += txt(W - P.r, H - 10, "вертикальний масштаб збільшено в " + f(fr.exag, 1) + "× — усі підписані кути справжні", { anchor: "end", size: 10, fill: "var(--ink-3)", track: .4 });
+
+    var aria = "Профіль висоти. Апарат набирає під " + f(c.pitch, 1) + "° до " + f(c.tgtAlt, 0) +
+      " метрів і виходить у кінець набору за " + f(c.topX, 0) + " метрів по курсу, далі летить до WP1 " +
+      (c.inside ? "по ділянці, якої не існує, бо WP1 усередині набору" : "під " + f(c.trueAng, 1) + "°") +
+      ". Mission Planner показує " + f(c.mpNone, 1) + "° коли рядок злету без координат, і " +
+      f(c.mpHome, 1) + "° коли він містить координати дому.";
+
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(aria) + '">' + s + "</svg>";
+  }
+
+  /* ---------- панель перельоту ---------- */
+  function chartOver(c) {
+    var W = 980, H = 300, P = { l: 62, r: 40, t: 34, b: 56 };
+    /* якщо ваша WP1 справді всередині набору — малюємо її; інакше синтетичний приклад */
+    var wpD = c.inside ? c.wpDist : c.topX * 0.55;
+    var wpA = c.inside ? c.wpAlt : c.homeAlt + (c.tgtAlt - c.homeAlt) * 0.72;
+    var yMin = c.homeAlt;
+    var xMax = Math.max(c.topX, wpD) * 1.34;
+    var yMax = yMin + (Math.max(c.tgtAlt, wpA) - yMin) * 1.42;
+    var fr = frame(W, H, P, xMax, yMin, yMax, "o"), X = fr.X, Y = fr.Y;
+    var s = fr.s;
+
+    s += '<rect x="' + f(X(wpD), 1) + '" y="' + f(P.t, 1) + '" width="' + f(X(c.topX) - X(wpD), 1) + '" height="' + f(Y(yMin) - P.t, 1) + '" fill="var(--over-wash)"/>';
+
+    s += '<polyline points="' + poly([[0, c.homeAlt], [c.relDist, c.relAsl]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="2" stroke-dasharray="5 3"/>';
+    s += '<polyline points="' + poly([[c.relDist, c.relAsl], [c.topX, c.tgtAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-dasharray="5 3" stroke-linecap="round"/>';
+
+    /* розворот назад після того, як злет нарешті завершився */
+    s += '<path d="M' + f(X(c.topX), 1) + ',' + f(Y(c.tgtAlt), 1) +
+         ' C' + f(X(xMax * .96), 1) + ',' + f(Y(c.tgtAlt), 1) +
+         ' ' + f(X(xMax * .96), 1) + ',' + f(Y(wpA), 1) +
+         ' ' + f(X(wpD) + 14, 1) + ',' + f(Y(wpA), 1) + '" fill="none" stroke="var(--true)" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ah-o)"/>';
+
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(Y(wpA), 1) + '" x2="' + f(X(wpD), 1) + '" y2="' + f(Y(yMin), 1) + '" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="3 3"/>';
+
+    var bracketY = P.t + 12;
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(bracketY, 1) + '" x2="' + f(X(c.topX), 1) + '" y2="' + f(bracketY, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(bracketY - 5, 1) + '" x2="' + f(X(wpD), 1) + '" y2="' + f(bracketY + 5, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += '<line x1="' + f(X(c.topX), 1) + '" y1="' + f(bracketY - 5, 1) + '" x2="' + f(X(c.topX), 1) + '" y2="' + f(bracketY + 5, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += txt((X(wpD) + X(c.topX)) / 2, bracketY - 10, "переліт — ще набирає, WP1 ще не активна", { anchor: "middle", size: 12, fill: "var(--over)" });
+
+    s += marker(X, Y, 0, c.homeAlt, "home", "ДІМ · " + f(c.homeAlt, 0) + " м ASL", "var(--ink-2)", "start", 18);
+    s += marker(X, Y, wpD, wpA, "wp", c.inside ? "WP1" : "WP1 (приклад)", "var(--true)", "end", -12);
+    s += marker(X, Y, c.topX, c.tgtAlt, "diamond", "кінець набору", "var(--true)", "start", -11);
+    s += txt(X(xMax * .70), Y(wpA) - 12, "розворот назад", { anchor: "middle", size: 11.5, fill: "var(--true)" });
+
+    var aria = (c.inside ? "Ваша місія: " : "Приклад: ") +
+      "WP1 за " + f(wpD, 0) + " м розташована ближче до дому, ніж кінець набору за " + f(c.topX, 0) +
+      " м. Апарат проходить над WP1, ще набираючи висоту, виходить на задану висоту вже за нею, потім розвертається назад.";
+
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(aria) + '">' + s + "</svg>";
+  }
+
+  /* ---------- текстові панелі ---------- */
+  function chip(ok) { return '<span class="chip ' + (ok ? "pass" : "fail") + '">' + (ok ? "норма" : "порушення") + "</span>"; }
+
+  function verdict(c) {
+    var lim = c.limit;
+    var rows = [
+      { k: "over",  name: "TAKEOFF без lat/lon",   ang: c.mpNone },
+      { k: "under", name: "TAKEOFF з коорд. дому", ang: c.mpHome }
+    ];
+    var html = "";
+    rows.forEach(function (r) {
+      var err = c.trueAng === null ? null : r.ang - c.trueAng;
+      html += "<tr>" +
+        '<td><span class="swatch" style="border-top:3px ' + (r.k === "over" ? "dashed" : "dotted") + ' var(--' + r.k + ')"></span>' + r.name + "</td>" +
+        '<td class="num" style="color:var(--' + r.k + ')">' + f(r.ang, 1) + "°</td>" +
+        '<td class="num">' + (err === null ? "—" : (err >= 0 ? "+" : "−") + f(Math.abs(err), 1) + "°") + "</td>" +
+        "<td>" + chip(Math.abs(r.ang) <= lim) + "</td>" +
+        '<td class="num">—</td></tr>';
+    });
+
+    /* поправка потрібна лише коли реальна геометрія не вкладається в ліміт */
+    var adj = c.adjust > 0.5
+      ? '<span class="adj" title="нова відстань до WP1: ' + f(c.needDist, 0) + ' м від дому">+' + f(c.adjust, 0) + " м</span>"
+      : "—";
+
+    html += '<tr class="truth">' +
+      '<td><span class="swatch" style="border-top:3px solid var(--true)"></span>Реальна геометрія (вручну)</td>' +
+      '<td class="num">' + (c.trueAng === null ? "—" : f(c.trueAng, 1) + "°") + "</td>" +
+      '<td class="num">—</td>' +
+      "<td>" + (c.trueAng === null ? '<span class="chip fail">немає ділянки</span>' : chip(Math.abs(c.trueAng) <= lim)) + "</td>" +
+      '<td class="num">' + adj + "</td></tr>";
+    document.querySelector("#verdict tbody").innerHTML = html;
+
+    var el = document.getElementById("flipnote");
+    if (c.trueAng === null) {
+      el.innerHTML = "<b>WP1 лежить усередині ділянки злету.</b> Вимірювати нема чого — ділянки після злету не існує, а обидва випадки Mission Planner усе одно друкують упевнене число. Див. другий графік.";
+      return;
+    }
+    var pA = Math.abs(c.mpNone) <= lim, pB = Math.abs(c.mpHome) <= lim, pT = Math.abs(c.trueAng) <= lim;
+    el.innerHTML = (pA !== pB)
+      ? "<b>Вердикт перекидається через спосіб введення даних.</b> Додавання чи видалення координат у рядку TAKEOFF нічого не змінює в тому, як летить апарат, але переводить WP1 " +
+        (pA ? "з норми в порушення" : "з порушення в норму") + " за вашим правилом " + f(lim, 1) + "°. Справжня відповідь — " + f(c.trueAng, 1) + "°, тобто " + (pT ? "норма" : "порушення") + "."
+      : "<b>Тут обидва випадки збігаються — і обидва все одно хибні, на " + f(Math.abs(c.mpNone - c.trueAng), 1) + "° та " + f(Math.abs(c.mpHome - c.trueAng), 1) +
+        "°.</b> Посуньте WP1 ближче або підніміть її висоту — і вони почнуть розходитися у вердикті.";
+  }
+
+  function math(c) {
+    document.getElementById("math").innerHTML =
+      "схід_ASL    = дім_ASL + висота_сходу  =  " + f(c.homeAlt, 0) + " + " + f(c.relAlt, 0) + "  =  " + f(c.relAsl, 0) + " м\n\n" +
+      "дист_набору = (цільова_ASL − схід_ASL) / tan(тангаж)\n" +
+      "            = (" + f(c.tgtAlt, 0) + " − " + f(c.relAsl, 0) + ") / tan(" + f(c.pitch, 1) + "°)  =  <b>" + f(c.climbRun, 0) + " м</b>" +
+      (c.relDist > 0 ? "   + " + f(c.relDist, 0) + " м розгону  =  <b>" + f(c.topX, 0) + " м</b> від дому" : "") + "\n\n" +
+      "кут         = atan( (WP1_ASL − цільова_ASL) / (відстань_WP1 − " + (c.relDist > 0 ? "кінець_набору" : "дист_набору") + ") )\n" +
+      "            = atan( " + f(c.legDy, 0) + " / " + f(c.legDx, 0) + " )  =  <b>" +
+      (c.trueAng === null ? "не визначено — WP1 усередині набору" : f(c.trueAng, 2) + "°") + "</b>";
+
+    var tail = " Комірка Angle для WP1 усе одно показує звичайну ділянку — вона не має поняття про точку, яку неможливо пройти по порядку.";
+
+    document.getElementById("capover").textContent = c.inside
+      ? "Це ваші числа. WP1 стоїть за " + f(c.wpDist, 0) + " м, а кінець набору — за " + f(c.topX, 0) +
+        " м, тож апарат ще виконує злет, коли проходить над позицією WP1. Він виходить на " + f(c.tgtAlt, 0) +
+        " м уже за точкою, аж тоді активує WP1 і розвертається назад." + tail
+      : "Приклад, не ваші числа: ваша WP1 (" + f(c.wpDist, 0) + " м) лежить за кінцем набору, тож зараз цієї проблеми немає. Якби вона стояла за " +
+        f(c.topX * 0.55, 0) + " м при кінці набору на " + f(c.topX, 0) +
+        " м, апарат ще виконував би злет, проходячи над її позицією, виходив би на " + f(c.tgtAlt, 0) +
+        " м уже за точкою, аж тоді активував би WP1 і розвертався назад." + tail;
+
+    document.getElementById("overflag").innerHTML = c.inside
+      ? '<span class="chip fail">стосується ваших чисел</span>'
+      : '<span class="chip muted">приклад</span>';
+
+    document.getElementById("ambiguity").innerHTML =
+      "<b>Дальність сходу — той параметр, який треба знати точно.</b> При +" + f(c.relAlt, 0) + " м / " + f(c.relDist, 0) +
+      " м кінець набору припадає на " + f(c.topX, 0) + " м. Поставте обидва в 0 — тобто весь набір під " + f(c.pitch, 1) +
+      "° просто від землі — і він зсунеться на " + f((c.tgtAlt - c.homeAlt) / Math.tan(c.pitch * D2R), 0) +
+      " м. Самої лише цієї різниці досить, щоб перекинути WP1 через ваш ліміт, тож її треба виміряти, а не вгадати.";
+  }
+
+  function render() {
+    var c = model();
+    document.getElementById("chart-main").innerHTML = chartMain(c);
+    document.getElementById("chart-over").innerHTML = chartOver(c);
+    verdict(c);
+    math(c);
+  }
+
+  IDS.forEach(function (id) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", render);
+    el.addEventListener("change", render);
+  });
+  render();
+})();
+</script>

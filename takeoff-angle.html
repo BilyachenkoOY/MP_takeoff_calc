@@ -1,0 +1,718 @@
+<title>Why the Angle column lies about your catapult takeoff</title>
+
+<header class="masthead">
+  <p class="eyebrow">Mission Planner &middot; flight plan grid</p>
+  <h1>The Angle column cannot see your takeoff</h1>
+  <p class="standfirst">It draws one straight line from the previous point to WP1. Your aircraft flies a ramp. Depending on whether the TAKEOFF row carries coordinates, the number in the cell is either far too steep or far too shallow &mdash; and the pass/fail verdict against your 2&deg; rule flips between them.</p>
+</header>
+
+<main>
+
+  <section class="panel controls" aria-labelledby="h-params">
+    <h2 id="h-params" class="label">Your numbers</h2>
+    <div class="grid">
+      <label>Home altitude<span class="hint">above sea level (ASL), ground</span><span class="field"><input id="homeAlt" type="number" value="100" min="0" max="5000" step="10"><span class="unit">m</span></span></label>
+      <label>Release altitude<span class="hint">AGL where pitch hold takes over</span><span class="field"><input id="relAlt" type="number" value="30" min="0" max="500" step="5"><span class="unit">m</span></span></label>
+      <label>Release distance<span class="hint">downrange at end of launch</span><span class="field"><input id="relDist" type="number" value="150" min="0" max="2000" step="10"><span class="unit">m</span></span></label>
+      <label>Takeoff pitch<span class="hint">TAKEOFF row, Param1</span><span class="field"><input id="pitch" type="number" value="6" min="1" max="30" step="0.5"><span class="unit">&deg;</span></span></label>
+      <label>Takeoff target alt<span class="hint">TAKEOFF row, Alt &mdash; above sea level</span><span class="field"><input id="tgtAlt" type="number" value="200" min="10" max="6000" step="10"><span class="unit">m</span></span></label>
+      <label>WP1 distance<span class="hint">from home</span><span class="field"><input id="wpDist" type="number" value="3000" min="50" max="20000" step="50"><span class="unit">m</span></span></label>
+      <label>WP1 altitude<span class="hint">above sea level (ASL)</span><span class="field"><input id="wpAlt" type="number" value="220" min="0" max="6000" step="10"><span class="unit">m</span></span></label>
+      <label>Climb limit<span class="hint">max angle after takeoff</span><span class="field"><input id="limit" type="number" value="2" min="0.5" max="15" step="0.5"><span class="unit">&deg;</span></span></label>
+    </div>
+    <details class="disclosure sub">
+      <summary class="label">About release distance</summary>
+      <p class="note" id="ambiguity"></p>
+    </details>
+  </section>
+
+  <figure class="panel figure">
+    <div class="chart" id="chart-main"></div>
+    <figcaption>Side elevation from the catapult to WP1. The amber line is where the aircraft actually is. The two Mission Planner lines both terminate at WP1 but start from a place the aircraft never occupies, so the slope they report at WP1 is wrong in opposite directions.</figcaption>
+  </figure>
+
+  <section class="panel" aria-labelledby="h-verdict">
+    <h2 id="h-verdict" class="label">What each case puts in the cell</h2>
+    <div class="tablewrap">
+      <table id="verdict">
+        <thead>
+          <tr><th scope="col">Case</th><th scope="col">WP1 Angle</th><th scope="col">Error</th><th scope="col">vs limit</th><th scope="col">Adjust</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p class="note" id="flipnote"></p>
+  </section>
+
+  <section class="panel" aria-labelledby="h-math">
+    <h2 id="h-math" class="label">Run the check by hand</h2>
+    <p>Two lines. The first is the horizontal distance the aircraft burns getting to its takeoff altitude; the second is the climb angle of what is actually left of the leg.</p>
+    <pre class="math" id="math"></pre>
+    <p class="note">Everything the Angle column needs is in those two lines &mdash; it just has no way to represent the first one.</p>
+  </section>
+
+  <details class="panel disclosure">
+    <summary class="label">Separate failure: WP1 inside the takeoff run<span id="overflag"></span></summary>
+    <figure class="disclosure-body">
+      <div class="chart" id="chart-over"></div>
+      <figcaption id="capover"></figcaption>
+    </figure>
+  </details>
+
+  <section class="panel quiet" aria-labelledby="h-why">
+    <h2 id="h-why" class="label">Why no entry in the grid fixes this</h2>
+    <p>The column is computed in <code>FlightPlanner.setgradanddistandaz()</code> from <code>WPOverlay.pointlist</code> &mdash; strictly two points at a time, <code>atan(&Delta;alt / ground distance)</code> from the previous point that has coordinates.</p>
+    <p>A TAKEOFF row with no lat/lon becomes <code>null</code> in that list (<code>WPOverlay.cs:241</code>) and is skipped, leaving the previous point as Home at ground level. A TAKEOFF row at home&rsquo;s lat/lon becomes a point with zero ground distance, so its own cell divides by zero and prints <code>90.0</code>. Neither shape can express &ldquo;climb at 6&deg; over 666&nbsp;m&rdquo;, because the list stores positions, not trajectories.</p>
+    <p>Placing the TAKEOFF row&rsquo;s coordinates at the top-of-climb point downrange <em>would</em> make both cells read correctly &mdash; but those coordinates get uploaded with the mission. Whether your ArduPlane build consumes or ignores lat/lon on <code>NAV_TAKEOFF</code> is version-dependent; confirm it against your firmware before flying it, rather than treating it as a display-only edit.</p>
+  </section>
+
+</main>
+
+<style>
+  :root {
+    color-scheme: light dark;
+
+    --bg:      #eceff1;
+    --surface: #f9fafa;
+    --sunken:  #e3e7ea;
+    --ink:     #10171b;
+    --ink-2:   #46535c;
+    --ink-3:   #7a868e;
+    --rule:    #c7cfd5;
+    --rule-2:  #dbe1e5;
+
+    --true:  #9c5c06;
+    --over:  #ab3019;
+    --under: #145d78;
+    --good:  #2c6640;
+    --bad:   #ab3019;
+
+    --true-wash:  rgba(156, 92, 6, .10);
+    --over-wash:  rgba(171, 48, 25, .09);
+    --under-wash: rgba(20, 93, 120, .10);
+
+    --f-display: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Helvetica Neue", "Arial Narrow", sans-serif;
+    --f-body: Corbel, "Segoe UI", Candara, Optima, system-ui, sans-serif;
+    --f-data: Consolas, "Cascadia Mono", "SF Mono", ui-monospace, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:      #0c1216;
+      --surface: #131b20;
+      --sunken:  #0a1014;
+      --ink:     #e5ebee;
+      --ink-2:   #9dabb3;
+      --ink-3:   #68767e;
+      --rule:    #263238;
+      --rule-2:  #1c262b;
+
+      --true:  #f0ae33;
+      --over:  #f4735c;
+      --under: #55b5d8;
+      --good:  #67c283;
+      --bad:   #f4735c;
+
+      --true-wash:  rgba(240, 174, 51, .12);
+      --over-wash:  rgba(244, 115, 92, .11);
+      --under-wash: rgba(85, 181, 216, .12);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg:      #0c1216;
+    --surface: #131b20;
+    --sunken:  #0a1014;
+    --ink:     #e5ebee;
+    --ink-2:   #9dabb3;
+    --ink-3:   #68767e;
+    --rule:    #263238;
+    --rule-2:  #1c262b;
+
+    --true:  #f0ae33;
+    --over:  #f4735c;
+    --under: #55b5d8;
+    --good:  #67c283;
+    --bad:   #f4735c;
+
+    --true-wash:  rgba(240, 174, 51, .12);
+    --over-wash:  rgba(244, 115, 92, .11);
+    --under-wash: rgba(85, 181, 216, .12);
+  }
+
+  :root[data-theme="light"] {
+    --bg:      #eceff1;
+    --surface: #f9fafa;
+    --sunken:  #e3e7ea;
+    --ink:     #10171b;
+    --ink-2:   #46535c;
+    --ink-3:   #7a868e;
+    --rule:    #c7cfd5;
+    --rule-2:  #dbe1e5;
+
+    --true:  #9c5c06;
+    --over:  #ab3019;
+    --under: #145d78;
+    --good:  #2c6640;
+    --bad:   #ab3019;
+
+    --true-wash:  rgba(156, 92, 6, .10);
+    --over-wash:  rgba(171, 48, 25, .09);
+    --under-wash: rgba(20, 93, 120, .10);
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--f-body);
+    font-variant-numeric: lining-nums;
+    font-size: 16.5px;
+    line-height: 1.6;
+    margin: 0;
+    padding: 40px 20px 88px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .masthead, main { max-width: 1080px; margin-inline: auto; }
+
+  .masthead { border-bottom: 2px solid var(--ink); padding-bottom: 22px; margin-bottom: 30px; }
+
+  .eyebrow {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 82;
+    text-transform: uppercase;
+    letter-spacing: .16em;
+    font-size: .72rem;
+    color: var(--ink-3);
+    margin: 0 0 12px;
+  }
+
+  h1 {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 700, "wdth" 82;
+    font-weight: 700;
+    font-size: clamp(1.9rem, 4.6vw, 3.05rem);
+    line-height: 1.02;
+    letter-spacing: -.005em;
+    text-wrap: balance;
+    margin: 0 0 16px;
+  }
+
+  .standfirst {
+    max-width: 64ch;
+    color: var(--ink-2);
+    font-size: 1.05rem;
+    margin: 0;
+  }
+
+  main { display: flex; flex-direction: column; gap: 22px; }
+
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 22px 24px 24px;
+    margin: 0;
+  }
+  .panel.quiet { background: none; border-style: dashed; color: var(--ink-2); }
+  .panel > p { max-width: 68ch; }
+  .panel > p:last-child { margin-bottom: 0; }
+
+  .label {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 82;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .13em;
+    font-size: .74rem;
+    color: var(--ink-3);
+    margin: 0 0 16px;
+  }
+
+  /* controls */
+  .controls .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(158px, 1fr));
+    gap: 16px 18px;
+  }
+  .controls label {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 88;
+    font-size: .82rem;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--ink-2);
+  }
+  .hint {
+    font-family: var(--f-body);
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: .78rem;
+    color: var(--ink-3);
+    line-height: 1.35;
+    min-height: 2.1em;
+  }
+  .field {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    border-bottom: 2px solid var(--rule);
+    padding-bottom: 2px;
+  }
+  .field:focus-within { border-bottom-color: var(--true); }
+  .controls input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    padding: 2px 0;
+    color: var(--ink);
+    font-family: var(--f-data);
+    font-size: 1.16rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .controls input:focus { outline: none; }
+  .controls input:focus-visible { outline: 2px solid var(--true); outline-offset: 3px; border-radius: 2px; }
+  .unit { color: var(--ink-3); font-family: var(--f-data); font-size: .9rem; }
+
+  .note {
+    font-size: .9rem;
+    color: var(--ink-2);
+    border-left: 2px solid var(--rule);
+    padding-left: 13px;
+    margin: 20px 0 0;
+    max-width: 74ch;
+  }
+  .note b { color: var(--ink); font-weight: 600; }
+
+  /* figures */
+  .figure { padding-bottom: 20px; }
+  .chart { overflow-x: auto; margin: 0 -4px; }
+  .chart svg { display: block; width: 100%; min-width: 690px; height: auto; }
+  figcaption {
+    font-size: .88rem;
+    color: var(--ink-2);
+    max-width: 76ch;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule-2);
+  }
+
+  /* collapsed panel */
+  details.disclosure { padding-bottom: 22px; }
+  details.disclosure > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    cursor: pointer;
+    list-style: none;
+  }
+  details.disclosure > summary::-webkit-details-marker { display: none; }
+  details.disclosure > summary::before {
+    content: "";
+    flex: none;
+    width: 0;
+    height: 0;
+    border-left: 6px solid currentColor;
+    border-top: 4.5px solid transparent;
+    border-bottom: 4.5px solid transparent;
+    transition: transform .15s ease;
+  }
+  details.disclosure[open] > summary::before { transform: rotate(90deg); }
+  details.disclosure > summary:hover { color: var(--ink-2); }
+  details.disclosure > summary:focus-visible { outline: 2px solid var(--true); outline-offset: 4px; border-radius: 2px; }
+  .disclosure-body { margin: 18px 0 0; }
+
+  /* nested disclosure inside a panel */
+  details.disclosure.sub { padding: 0; margin-top: 20px; border: 0; background: none; }
+  details.disclosure.sub .note { margin-top: 12px; }
+
+  /* table */
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: .93rem; }
+  th, td { text-align: left; padding: 11px 14px 11px 0; border-bottom: 1px solid var(--rule-2); }
+  th {
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 82;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+    font-size: .68rem;
+    color: var(--ink-3);
+    border-bottom-color: var(--rule);
+  }
+  td.num { font-family: var(--f-data); font-variant-numeric: tabular-nums; font-size: 1rem; }
+  tr.truth td { background: var(--true-wash); }
+  tr.truth td:first-child { box-shadow: inset 3px 0 0 var(--true); padding-left: 12px; }
+  tr.truth th, tr.truth td:first-child { font-weight: 600; }
+  .swatch { display: inline-block; width: 22px; height: 0; border-top-width: 3px; vertical-align: middle; margin-right: 9px; }
+  .chip {
+    display: inline-block;
+    font-family: var(--f-display);
+    font-variation-settings: "wght" 600, "wdth" 82;
+    text-transform: uppercase;
+    letter-spacing: .09em;
+    font-size: .66rem;
+    padding: 3px 8px;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+  }
+  .chip.pass { color: var(--good); }
+  .chip.fail { color: var(--bad); }
+  .chip.muted { color: var(--ink-3); }
+  .adj { color: var(--bad); font-weight: 600; cursor: help; white-space: nowrap; }
+
+  /* math */
+  .math {
+    font-family: var(--f-data);
+    font-size: .95rem;
+    line-height: 1.85;
+    background: var(--sunken);
+    border: 1px solid var(--rule-2);
+    border-radius: 3px;
+    padding: 16px 18px;
+    overflow-x: auto;
+    margin: 0 0 16px;
+  }
+  .math b { color: var(--true); font-weight: 600; }
+
+  code {
+    font-family: var(--f-data);
+    font-size: .86em;
+    background: var(--sunken);
+    padding: 1px 5px;
+    border-radius: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<script>
+(function () {
+  "use strict";
+
+  var IDS = ["homeAlt", "relAlt", "relDist", "pitch", "tgtAlt", "wpDist", "wpAlt", "limit"];
+  var D2R = Math.PI / 180, R2D = 180 / Math.PI;
+
+  function num(id, lo, hi, dflt) {
+    var v = parseFloat(document.getElementById(id).value);
+    if (!isFinite(v)) v = dflt;
+    return Math.min(hi, Math.max(lo, v));
+  }
+  function f(n, d) { return (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  function model() {
+    /* all altitudes are ASL internally; relAlt is the one AGL input, converted up front */
+    var c = {
+      homeAlt: num("homeAlt", 0, 5000, 100),
+      relAlt:  num("relAlt", 0, 500, 30),
+      relDist: num("relDist", 0, 20000, 150),
+      pitch:   num("pitch", 1, 30, 6),
+      tgtAlt:  num("tgtAlt", 10, 6000, 200),
+      wpDist:  num("wpDist", 50, 20000, 3000),
+      wpAlt:   num("wpAlt", 0, 6000, 220),
+      limit:   num("limit", 0.5, 15, 2)
+    };
+    c.relAsl = c.homeAlt + c.relAlt;
+    if (c.tgtAlt <= c.relAsl) c.tgtAlt = c.relAsl + 5;
+    c.climbRun = (c.tgtAlt - c.relAsl) / Math.tan(c.pitch * D2R);
+    c.topX = c.relDist + c.climbRun;
+    c.legDx = c.wpDist - c.topX;
+    c.legDy = c.wpAlt - c.tgtAlt;
+    c.inside = c.legDx <= 0;
+    c.trueAng = c.inside ? null : Math.atan(c.legDy / c.legDx) * R2D;
+    /* MP measures from Home at ground level, so these are relative drops, not ASL */
+    c.mpNone = Math.atan((c.wpAlt - c.homeAlt) / c.wpDist) * R2D;
+    c.mpHome = Math.atan((c.wpAlt - c.tgtAlt) / c.wpDist) * R2D;
+    /* shortest post-climb leg that still meets the limit */
+    c.needDist = c.topX + Math.abs(c.legDy) / Math.tan(c.limit * D2R);
+    c.adjust = c.needDist - c.wpDist;   /* > 0 -> move WP1 further from home */
+    return c;
+  }
+
+  function niceStep(range, target) {
+    var raw = range / target;
+    var mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    var n = raw / mag;
+    var s = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return s * mag;
+  }
+
+  function txt(x, y, s, opt) {
+    opt = opt || {};
+    return '<text x="' + f(x, 1) + '" y="' + f(y, 1) + '"' +
+      ' text-anchor="' + (opt.anchor || "start") + '"' +
+      ' font-size="' + (opt.size || 12) + '"' +
+      ' font-family="' + (opt.mono ? "Consolas, ui-monospace, monospace" : "Bahnschrift, \'Franklin Gothic Medium\', sans-serif") + '"' +
+      ' font-weight="' + (opt.weight || 600) + '"' +
+      ' letter-spacing="' + (opt.track || 0) + '"' +
+      ' fill="' + (opt.fill || "var(--ink-2)") + '"' +
+      (opt.halo === false ? "" : ' stroke="var(--surface)" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke"') +
+      '>' + esc(s) + "</text>";
+  }
+
+  /* Shared frame: ground hatch, axes, ticks. Returns {s, X, Y, exag, geom} */
+  function frame(W, H, P, xMax, yMin, yMax, uid) {
+    var pw = W - P.l - P.r, ph = H - P.t - P.b, yRange = yMax - yMin;
+    var X = function (d) { return P.l + d / xMax * pw; };
+    var Y = function (a) { return P.t + ph - (a - yMin) / yRange * ph; };
+    var s = "";
+
+    s += '<defs><pattern id="grd-' + uid + '" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">' +
+         '<line x1="0" y1="0" x2="0" y2="9" stroke="var(--rule)" stroke-width="1.1"/></pattern>' +
+         '<marker id="ah-' + uid + '" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">' +
+         '<path d="M0,0 L10,5 L0,10 z" fill="var(--true)"/></marker></defs>';
+
+    var yStep = niceStep(yRange, 4);
+    for (var a = Math.ceil(yMin / yStep) * yStep; a < yMax; a += yStep) {
+      if (a - yMin < yRange * 0.04) continue;   /* don't collide with the ground label */
+      s += '<line x1="' + f(P.l, 1) + '" y1="' + f(Y(a), 1) + '" x2="' + f(P.l + pw, 1) + '" y2="' + f(Y(a), 1) + '" stroke="var(--rule-2)" stroke-width="1"/>';
+      s += txt(P.l - 8, Y(a) + 4, f(a, 0), { anchor: "end", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    }
+    s += txt(P.l - 8, Y(yMin) + 4, f(yMin, 0), { anchor: "end", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    s += txt(P.l - 8, P.t - 12, "ASL m", { anchor: "end", size: 10, fill: "var(--ink-3)", track: 1 });
+
+    var xStep = niceStep(xMax, 5);
+    for (var d = xStep; d < xMax; d += xStep) {
+      s += '<line x1="' + f(X(d), 1) + '" y1="' + f(Y(yMin), 1) + '" x2="' + f(X(d), 1) + '" y2="' + f(Y(yMin) + 6, 1) + '" stroke="var(--rule)" stroke-width="1"/>';
+      s += txt(X(d), Y(yMin) + 20, f(d, 0), { anchor: "middle", size: 11, fill: "var(--ink-3)", mono: true, weight: 400 });
+    }
+    s += txt(P.l + pw, Y(yMin) + 36, "ground distance from home, m", { anchor: "end", size: 10, fill: "var(--ink-3)", track: .8 });
+
+    s += '<rect x="' + f(P.l, 1) + '" y="' + f(Y(yMin), 1) + '" width="' + f(pw, 1) + '" height="' + f(H - P.b - Y(yMin) + 14, 1) + '" fill="url(#grd-' + uid + ')" opacity=".55"/>';
+    s += '<line x1="' + f(P.l, 1) + '" y1="' + f(Y(yMin), 1) + '" x2="' + f(P.l + pw, 1) + '" y2="' + f(Y(yMin), 1) + '" stroke="var(--ink-2)" stroke-width="1.6"/>';
+
+    return { s: s, X: X, Y: Y, exag: (ph / yRange) / (pw / xMax) };
+  }
+
+  function poly(pts, X, Y) {
+    return pts.map(function (p) { return f(X(p[0]), 1) + "," + f(Y(p[1]), 1); }).join(" ");
+  }
+
+  function marker(X, Y, d, a, kind, label, color, anchor, dy) {
+    var x = X(d), y = Y(a), s = "";
+    if (kind === "wp") {
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="6.5" fill="none" stroke="' + color + '" stroke-width="2"/>';
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="2" fill="' + color + '"/>';
+    } else if (kind === "diamond") {
+      s += '<path d="M' + f(x, 1) + ',' + f(y - 6, 1) + ' L' + f(x + 6, 1) + ',' + f(y, 1) +
+           ' L' + f(x, 1) + ',' + f(y + 6, 1) + ' L' + f(x - 6, 1) + ',' + f(y, 1) + ' z" fill="' + color + '"/>';
+    } else if (kind === "home") {
+      s += '<path d="M' + f(x - 7, 1) + ',' + f(y, 1) + ' L' + f(x + 7, 1) + ',' + f(y, 1) +
+           ' L' + f(x + 7, 1) + ',' + f(y - 4, 1) + ' L' + f(x - 7, 1) + ',' + f(y - 11, 1) + ' z" fill="' + color + '"/>';
+    } else {
+      s += '<circle cx="' + f(x, 1) + '" cy="' + f(y, 1) + '" r="4" fill="var(--surface)" stroke="' + color + '" stroke-width="2"/>';
+    }
+    if (label) s += txt(x + (anchor === "end" ? -11 : anchor === "middle" ? 0 : 11), y + (dy || 4), label, { anchor: anchor || "start", size: 11.5, fill: color, track: .9 });
+    return s;
+  }
+
+  /* ---------- main profile ---------- */
+  function chartMain(c) {
+    var W = 980, H = 452, P = { l: 62, r: 40, t: 40, b: 62 };
+    var xMax = Math.max(c.wpDist, c.topX) * 1.13;
+    var yMin = c.homeAlt;
+    var yMax = yMin + (Math.max(c.wpAlt, c.tgtAlt) - yMin) * 1.34;
+    var fr = frame(W, H, P, xMax, yMin, yMax, "m"), X = fr.X, Y = fr.Y;
+    var s = fr.s;
+
+    var truePts = c.inside
+      ? [[0, c.homeAlt], [c.relDist, c.relAsl], [c.topX, c.tgtAlt]]
+      : [[0, c.homeAlt], [c.relDist, c.relAsl], [c.topX, c.tgtAlt], [c.wpDist, c.wpAlt]];
+
+    /* washes: where each MP model believes the aircraft is, vs where it is */
+    s += '<polygon points="' + poly(truePts.concat([[c.wpDist, c.wpAlt], [0, c.homeAlt]]), X, Y) + '" fill="var(--over-wash)"/>';
+    s += '<polygon points="' + poly([[0, c.tgtAlt], [c.wpDist, c.wpAlt]].concat(truePts.slice().reverse()), X, Y) + '" fill="var(--under-wash)"/>';
+
+    /* model B: coords = home  ->  vertical jump then near-flat leg */
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.homeAlt), 1) + '" x2="' + f(X(0), 1) + '" y2="' + f(Y(c.tgtAlt), 1) + '" stroke="var(--under)" stroke-width="2" stroke-dasharray="2 4"/>';
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.tgtAlt), 1) + '" x2="' + f(X(c.wpDist), 1) + '" y2="' + f(Y(c.wpAlt), 1) + '" stroke="var(--under)" stroke-width="2.4" stroke-dasharray="2 4"/>';
+
+    /* model A: no coords -> straight from home at ground level */
+    s += '<line x1="' + f(X(0), 1) + '" y1="' + f(Y(c.homeAlt), 1) + '" x2="' + f(X(c.wpDist), 1) + '" y2="' + f(Y(c.wpAlt), 1) + '" stroke="var(--over)" stroke-width="2.4" stroke-dasharray="9 5"/>';
+
+    /* true path: dashed = takeoff phase, solid = the leg Angle is supposed to describe */
+    s += '<polyline points="' + poly([[0, c.homeAlt], [c.relDist, c.relAsl]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="2" stroke-dasharray="5 3" stroke-linecap="round"/>';
+    s += '<polyline points="' + poly([[c.relDist, c.relAsl], [c.topX, c.tgtAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-dasharray="5 3" stroke-linecap="round"/>';
+    if (!c.inside)
+      s += '<polyline points="' + poly([[c.topX, c.tgtAlt], [c.wpDist, c.wpAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round"/>';
+
+    /* in-line labels */
+    var lx, ly;
+    lx = c.wpDist * .40; ly = c.homeAlt + (c.wpAlt - c.homeAlt) * (lx / c.wpDist);
+    s += txt(X(lx), Y(ly) + 19, "Mission Planner, TAKEOFF without lat/lon — reads " + f(c.mpNone, 1) + "°", { size: 12, fill: "var(--over)" });
+
+    lx = c.wpDist * .30; ly = c.tgtAlt + (c.wpAlt - c.tgtAlt) * (lx / c.wpDist);
+    s += txt(X(lx), Y(ly) - 11, "Mission Planner, TAKEOFF at home lat/lon — reads " + f(c.mpHome, 1) + "°", { size: 12, fill: "var(--under)" });
+
+    var rmx = c.relDist + (c.topX - c.relDist) * .5;
+    var rmy = c.relAsl + (c.tgtAlt - c.relAsl) * .5;
+    s += txt(X(rmx) - 8, Y(rmy) + 16, "climbs at " + f(c.pitch, 1) + "° for " + f(c.climbRun, 0) + " m", { anchor: "end", size: 12, fill: "var(--true)" });
+
+    if (!c.inside) {
+      var fmx = c.topX + c.legDx * .5, fmy = c.tgtAlt + c.legDy * .5;
+      s += txt(X(fmx), Y(fmy) - 13, "actual leg to WP1 — " + f(c.trueAng, 1) + "° over " + f(c.legDx, 0) + " m", { anchor: "middle", size: 13, fill: "var(--true)", weight: 700 });
+    } else {
+      s += txt(X(c.topX), Y(c.tgtAlt) - 16, "WP1 is inside the takeoff run — no leg exists", { anchor: "middle", size: 13, fill: "var(--true)", weight: 700 });
+    }
+
+    /* markers */
+    s += marker(X, Y, 0, c.homeAlt, "home", "HOME / CATAPULT · " + f(c.homeAlt, 0) + " m ASL", "var(--ink-2)", "start", 18);
+    s += marker(X, Y, c.relDist, c.relAsl, "ring", "release +" + f(c.relAlt, 0) + " m", "var(--ink-2)", "start", -9);
+    s += marker(X, Y, c.topX, c.tgtAlt, "diamond", "top of climb · " + f(c.topX, 0) + " m", "var(--true)", "end", -11);
+    s += marker(X, Y, c.wpDist, c.wpAlt, "wp", "WP1", "var(--true)", "end", -12);
+
+    s += txt(W - P.r, H - 10, "vertical scale exaggerated " + f(fr.exag, 1) + "× — every printed angle is the true angle", { anchor: "end", size: 10, fill: "var(--ink-3)", track: .6 });
+
+    var aria = "Altitude profile. The aircraft climbs at " + f(c.pitch, 1) + " degrees to " + f(c.tgtAlt, 0) +
+      " metres, reaching top of climb " + f(c.topX, 0) + " metres downrange, then flies to WP1 at " +
+      (c.inside ? "an angle that does not exist because WP1 is inside the climb" : f(c.trueAng, 1) + " degrees") +
+      ". Mission Planner reports " + f(c.mpNone, 1) + " degrees when the takeoff row has no coordinates and " +
+      f(c.mpHome, 1) + " degrees when it carries home's coordinates.";
+
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(aria) + '">' + s + "</svg>";
+  }
+
+  /* ---------- overshoot panel ---------- */
+  function chartOver(c) {
+    var W = 980, H = 300, P = { l: 62, r: 40, t: 34, b: 56 };
+    /* if the real WP1 is inside the climb, draw it; otherwise a synthetic example */
+    var wpD = c.inside ? c.wpDist : c.topX * 0.55;
+    var wpA = c.inside ? c.wpAlt : c.homeAlt + (c.tgtAlt - c.homeAlt) * 0.72;
+    var yMin = c.homeAlt;
+    var xMax = Math.max(c.topX, wpD) * 1.34;
+    var yMax = yMin + (Math.max(c.tgtAlt, wpA) - yMin) * 1.42;
+    var fr = frame(W, H, P, xMax, yMin, yMax, "o"), X = fr.X, Y = fr.Y;
+    var s = fr.s;
+
+    s += '<rect x="' + f(X(wpD), 1) + '" y="' + f(P.t, 1) + '" width="' + f(X(c.topX) - X(wpD), 1) + '" height="' + f(Y(yMin) - P.t, 1) + '" fill="var(--over-wash)"/>';
+
+    s += '<polyline points="' + poly([[0, c.homeAlt], [c.relDist, c.relAsl]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="2" stroke-dasharray="5 3"/>';
+    s += '<polyline points="' + poly([[c.relDist, c.relAsl], [c.topX, c.tgtAlt]], X, Y) + '" fill="none" stroke="var(--true)" stroke-width="3.4" stroke-dasharray="5 3" stroke-linecap="round"/>';
+
+    /* turn-back after the takeoff finally completes */
+    s += '<path d="M' + f(X(c.topX), 1) + ',' + f(Y(c.tgtAlt), 1) +
+         ' C' + f(X(xMax * .96), 1) + ',' + f(Y(c.tgtAlt), 1) +
+         ' ' + f(X(xMax * .96), 1) + ',' + f(Y(wpA), 1) +
+         ' ' + f(X(wpD) + 14, 1) + ',' + f(Y(wpA), 1) + '" fill="none" stroke="var(--true)" stroke-width="2.2" stroke-dasharray="7 5" marker-end="url(#ah-o)"/>';
+
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(Y(wpA), 1) + '" x2="' + f(X(wpD), 1) + '" y2="' + f(Y(yMin), 1) + '" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="3 3"/>';
+
+    var bracketY = P.t + 12;
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(bracketY, 1) + '" x2="' + f(X(c.topX), 1) + '" y2="' + f(bracketY, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += '<line x1="' + f(X(wpD), 1) + '" y1="' + f(bracketY - 5, 1) + '" x2="' + f(X(wpD), 1) + '" y2="' + f(bracketY + 5, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += '<line x1="' + f(X(c.topX), 1) + '" y1="' + f(bracketY - 5, 1) + '" x2="' + f(X(c.topX), 1) + '" y2="' + f(bracketY + 5, 1) + '" stroke="var(--over)" stroke-width="1.6"/>';
+    s += txt((X(wpD) + X(c.topX)) / 2, bracketY - 10, "overshoot — still climbing, WP1 not yet sequenced", { anchor: "middle", size: 12, fill: "var(--over)" });
+
+    s += marker(X, Y, 0, c.homeAlt, "home", "HOME · " + f(c.homeAlt, 0) + " m ASL", "var(--ink-2)", "start", 18);
+    s += marker(X, Y, wpD, wpA, "wp", c.inside ? "WP1" : "WP1 (example)", "var(--true)", "end", -12);
+    s += marker(X, Y, c.topX, c.tgtAlt, "diamond", "top of climb", "var(--true)", "start", -11);
+    s += txt(X(xMax * .70), Y(wpA) - 12, "turns back", { anchor: "middle", size: 11.5, fill: "var(--true)" });
+
+    var aria = (c.inside ? "Your mission: " : "Example: ") +
+      "WP1 at " + f(wpD, 0) + " m sits closer to home than the top of climb at " + f(c.topX, 0) +
+      " m. The aircraft flies past WP1 still climbing, reaches takeoff altitude beyond it, then turns back.";
+
+    return '<svg viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(aria) + '">' + s + "</svg>";
+  }
+
+  /* ---------- text panels ---------- */
+  function verdict(c) {
+    var lim = c.limit;
+    var rows = [
+      { k: "over",  name: "TAKEOFF without lat/lon", ang: c.mpNone },
+      { k: "under", name: "TAKEOFF at home lat/lon", ang: c.mpHome }
+    ];
+    var html = "";
+    rows.forEach(function (r) {
+      var err = c.trueAng === null ? null : r.ang - c.trueAng;
+      html += "<tr>" +
+        '<td><span class="swatch" style="border-top:3px ' + (r.k === "over" ? "dashed" : "dotted") + ' var(--' + r.k + ')"></span>' + r.name + "</td>" +
+        '<td class="num" style="color:var(--' + r.k + ')">' + f(r.ang, 1) + "°</td>" +
+        '<td class="num">' + (err === null ? "—" : (err >= 0 ? "+" : "−") + f(Math.abs(err), 1) + "°") + "</td>" +
+        "<td>" + chip(Math.abs(r.ang) <= lim) + "</td>" +
+        '<td class="num">—</td></tr>';
+    });
+
+    /* an adjustment only exists when the real geometry misses the limit */
+    var adj = c.adjust > 0.5
+      ? '<span class="adj" title="new WP1 distance: ' + f(c.needDist, 0) + ' m from home">+' + f(c.adjust, 0) + " m</span>"
+      : "—";
+
+    html += '<tr class="truth">' +
+      '<td><span class="swatch" style="border-top:3px solid var(--true)"></span>Actual geometry (hand calc)</td>' +
+      '<td class="num">' + (c.trueAng === null ? "—" : f(c.trueAng, 1) + "°") + "</td>" +
+      '<td class="num">—</td>' +
+      "<td>" + (c.trueAng === null ? '<span class="chip fail">no leg</span>' : chip(Math.abs(c.trueAng) <= lim)) + "</td>" +
+      '<td class="num">' + adj + "</td></tr>";
+    document.querySelector("#verdict tbody").innerHTML = html;
+
+    var el = document.getElementById("flipnote");
+    if (c.trueAng === null) {
+      el.innerHTML = "<b>WP1 sits inside the takeoff run.</b> There is no post-takeoff leg to measure, yet both Mission Planner cases still print a confident angle. See the second figure.";
+      return;
+    }
+    var pA = Math.abs(c.mpNone) <= lim, pB = Math.abs(c.mpHome) <= lim, pT = Math.abs(c.trueAng) <= lim;
+    el.innerHTML = (pA !== pB)
+      ? "<b>The verdict flips on a data-entry choice.</b> Adding or removing lat/lon on the TAKEOFF row changes nothing about how the aircraft flies, but it moves WP1 from " +
+        (pA ? "pass to fail" : "fail to pass") + " against your " + f(lim, 1) + "° rule. The true answer is " + f(c.trueAng, 1) + "° — " + (pT ? "a pass" : "a fail") + "."
+      : "<b>Both cases agree here, and both are still wrong by " + f(Math.abs(c.mpNone - c.trueAng), 1) + "° and " + f(Math.abs(c.mpHome - c.trueAng), 1) +
+        "°.</b> Move WP1 nearer or raise its altitude and the two will start disagreeing about pass/fail.";
+  }
+
+  function chip(ok) { return '<span class="chip ' + (ok ? "pass" : "fail") + '">' + (ok ? "pass" : "fail") + "</span>"; }
+
+  function math(c) {
+    document.getElementById("math").innerHTML =
+      "release_asl = home_asl + release_alt  =  " + f(c.homeAlt, 0) + " + " + f(c.relAlt, 0) + "  =  " + f(c.relAsl, 0) + " m\n\n" +
+      "run         = (target_asl − release_asl) / tan(pitch)\n" +
+      "            = (" + f(c.tgtAlt, 0) + " − " + f(c.relAsl, 0) + ") / tan(" + f(c.pitch, 1) + "°)  =  <b>" + f(c.climbRun, 0) + " m</b>" +
+      (c.relDist > 0 ? "   + " + f(c.relDist, 0) + " m launch  =  <b>" + f(c.topX, 0) + " m</b> from home" : "") + "\n\n" +
+      "angle       = atan( (wp1_asl − target_asl) / (wp1_dist − " + (c.relDist > 0 ? "top_of_climb" : "run") + ") )\n" +
+      "            = atan( " + f(c.legDy, 0) + " / " + f(c.legDx, 0) + " )  =  <b>" +
+      (c.trueAng === null ? "undefined — WP1 is inside the climb" : f(c.trueAng, 2) + "°") + "</b>";
+
+    var tail = " The Angle cell for WP1 reports a normal leg regardless — it has no concept of a waypoint that cannot be reached in order.";
+
+    document.getElementById("capover").textContent = c.inside
+      ? "These are your numbers. With WP1 " + f(c.wpDist, 0) + " m out and the top of climb at " + f(c.topX, 0) +
+        " m, the aircraft is still in the takeoff when it passes over WP1's position. It levels at " + f(c.tgtAlt, 0) +
+        " m beyond the waypoint, sequences to WP1, and turns back." + tail
+      : "Example, not your numbers: your WP1 (" + f(c.wpDist, 0) + " m) sits beyond the top of climb, so this does not currently apply. Were it " +
+        f(c.topX * 0.55, 0) + " m out with the top of climb at " + f(c.topX, 0) +
+        " m, the aircraft would still be in the takeoff as it passed over the waypoint, level at " + f(c.tgtAlt, 0) +
+        " m beyond it, sequence to WP1, and turn back." + tail;
+
+    document.getElementById("overflag").innerHTML = c.inside
+      ? '<span class="chip fail">applies to your numbers</span>'
+      : '<span class="chip muted">example</span>';
+
+    document.getElementById("ambiguity").innerHTML =
+      "<b>Release distance is the parameter to get right.</b> At +" + f(c.relAlt, 0) + " m / " + f(c.relDist, 0) +
+      " m the top of climb lands " + f(c.topX, 0) + " m out. Set both to 0 — modelling the whole climb at " + f(c.pitch, 1) +
+      "° from the ground — and it moves to " + f((c.tgtAlt - c.homeAlt) / Math.tan(c.pitch * D2R), 0) +
+      " m. That difference alone can flip WP1 across your limit, so measure it rather than guess it.";
+  }
+
+  function render() {
+    var c = model();
+    document.getElementById("chart-main").innerHTML = chartMain(c);
+    document.getElementById("chart-over").innerHTML = chartOver(c);
+    verdict(c);
+    math(c);
+  }
+
+  IDS.forEach(function (id) {
+    var el = document.getElementById(id);
+    el.addEventListener("input", render);
+    el.addEventListener("change", render);
+  });
+  render();
+})();
+</script>
